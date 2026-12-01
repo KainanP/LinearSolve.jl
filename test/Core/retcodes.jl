@@ -78,6 +78,8 @@ staticarrayalgs = (
     CholeskyFactorization(),
     NormalCholeskyFactorization(),
     SVDFactorization(),
+    QRFactorization(),
+    NormalBunchKaufmanFactorization(),
 )
 @testset "StaticArray Success" begin
     A = Float64[1 2 3; 4 3.5 1.7; 5.2 1.8 9.7]
@@ -91,8 +93,30 @@ staticarrayalgs = (
         sol = solve(prob1, alg)
         @test SciMLBase.successful_retcode(sol.retcode)
     end
+end
 
-    @test_broken sol = solve(prob1, QRFactorization()) # Needs StaticArrays `qr` fix
+@testset "Static QR and NormalBunchKaufman solves (#1423)" begin
+    A = @SMatrix [4.0 1 0; 1 3 1; 0 1 2]
+    b = @SVector [1.0, 2, 3]
+    At = @SMatrix [1.0 0.0; 0.0 1.0; 0.5 0.0]
+    Aw = @SMatrix [1.0 0.0 0.5; 0.0 1.0 0.0]
+    bw = @SVector [1.0, 2]
+    B = @SMatrix [1.0 0; 2 1; 3 0]
+    for alg in (QRFactorization(), NormalBunchKaufmanFactorization())
+        sol = solve(LinearProblem(A, b), alg)
+        @test sol.retcode == ReturnCode.Success
+        @test sol.u isa SVector{3, Float64}
+        @test sol.u ≈ Matrix(A) \ Vector(b)
+        solt = solve(LinearProblem(At, b), alg)
+        @test solt.u isa SVector{2, Float64}
+        @test solt.u ≈ Matrix(At) \ Vector(b)
+        solB = solve(LinearProblem(A, B), alg)
+        @test solB.u isa SMatrix{3, 2, Float64}
+        @test solB.u ≈ Matrix(A) \ Matrix(B)
+    end
+    solw = solve(LinearProblem(Aw, bw), QRFactorization())
+    @test solw.u isa SVector{3, Float64}
+    @test solw.u ≈ pinv(Matrix(Aw)) * Vector(bw)
 end
 
 @testset "StaticArray Singular" begin

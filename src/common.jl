@@ -1134,13 +1134,28 @@ function SciMLBase.solve(
             )
         end
     elseif alg isa QRFactorization
-        u = qr(prob.A) \ prob.b
+        # `StaticArrays.QR` has no `\`; solve with its factors (#1423). A wide `A`
+        # gets the minimum-norm solution from the QR of `A'`.
+        A = prob.A
+        if size(A, 1) >= size(A, 2)
+            F = qr(A)
+            u = UpperTriangular(F.R) \ (F.Q' * prob.b)
+        else
+            F = qr(A')
+            u = F.Q * (UpperTriangular(F.R)' \ prob.b)
+        end
     elseif alg isa CholeskyFactorization
         u = cholesky(prob.A) \ prob.b
     elseif alg isa NormalCholeskyFactorization
         u = cholesky(Symmetric(prob.A' * prob.A)) \ (prob.A' * prob.b)
     elseif alg isa SVDFactorization
         u = svd(prob.A) \ prob.b
+    elseif alg isa NormalBunchKaufmanFactorization
+        # No static `bunchkaufman`: factorize a dense copy of `A' * A` and return
+        # the static type of `A' * b`, instead of writing into a static `u` (#1423).
+        Atb = prob.A' * prob.b
+        F = bunchkaufman(Symmetric(Matrix(prob.A' * prob.A)), alg.rook)
+        u = typeof(Atb)(F \ Array(Atb))
     else
         # Slower Path but handles all cases
         cache = init(prob, alg, args...; kwargs...)
